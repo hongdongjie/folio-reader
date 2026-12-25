@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Savor (写味) Folio launcher icon: warm rice-paper #F9F8F5 + sage green #5E8253 + charcoal ink #37352F -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Savor Sugar warm rice-paper canvas -->
+    <path
+        android:fillColor="#F9F8F5"
+        android:pathData="M0,0h108v108h-108z" />
+
+    <!-- Subtle warm folio backing card inside safe launcher zone -->
+    <path
+        android:fillColor="#F0ECE5"
+        android:strokeColor="#E3DCD4"
+        android:strokeWidth="1.5"
+        android:pathData="M24,22h60c4.4,0 8,3.6 8,8v48c0,4.4 -3.6,8 -8,8h-60c-4.4,0 -8,-3.6 -8,-8v-48c0,-4.4 3.6,-8 8,-8z" />
+
+    <!-- Open folio book silhouette in Savor sage green -->
+    <path
+        android:fillColor="#5E8253"
+        android:pathData="M26,31h21c3.8,0 7,2.4 7,6c0,-3.6 3.2,-6 7,-6h21v44h-21c-3.8,0 -7,1.8 -7,5c0,-3.2 -3.2,-5 -7,-5h-21z" />
+
+    <!-- Soft warm inner paper pages -->
+    <path
+        android:fillColor="#F9F8F5"
+        android:pathData="M30,35h17c3,0 5.5,1.8 5.5,4.8v31.2c-1.8,-1.5 -4.2,-2 -5.5,-2h-17z" />
+    <path
+        android:fillColor="#F9F8F5"
+        android:pathData="M78,35h-17c-3,0 -5.5,1.8 -5.5,4.8v31.2c1.8,-1.5 4.2,-2 5.5,-2h17z" />
+
+    <!-- Charcoal ink card lines on left page and sage highlight marker on right page -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#37352F"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M35,44h12M35,51.5h12M35,59h8" />
+    <path
+        android:fillColor="#E6EFE2"
+        android:pathData="M60,41.5h13v5h-13z" />
+    <path
+        android:fillColor="@android:color/transparent"
+        android:strokeColor="#37352F"
+        android:strokeWidth="2.6"
+        android:strokeLineCap="round"
+        android:pathData="M61,51.5h11M61,59h9" />
+
+    <!-- Bookmark ribbon accent at top-right -->
+    <path
+        android:fillColor="#5E8253"
+        android:pathData="M67,22h7v14l-3.5,-2.6l-3.5,2.6z" />
+</vector>

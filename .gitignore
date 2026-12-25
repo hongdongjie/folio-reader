@@ -1,0 +1,60 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-ssr/
+*.tsbuildinfo
+src-tauri/target/
+src-tauri/gen/
+
+# Testing & coverage
+coverage/
+test-results/
+playwright-report/
+.mobile-qa/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+*.local
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+*.apk
+
+# Local runtime data & databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+user-data/
+
+# Logs & temporary files
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+*.tmp
+*.bak
+*.swp
+*.swo
+tmp/
+
+# IDE & editor
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.idea/
+
+# OS metadata
+.DS_Store
+Thumbs.db
+Desktop.ini

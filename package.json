@@ -1,0 +1,55 @@
+{
+  "name": "folio-reader",
+  "private": true,
+  "version": "0.2.29",
+  "license": "MIT",
+  "type": "module",
+  "description": "Folio — 纯 EPUB 与 AI 伴读原生轻量阅读器",
+  "homepage": "https://github.com/hongdongjie/folio-reader",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/hongdongjie/folio-reader.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hongdongjie/folio-reader/issues"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:desktop": "tauri build --no-bundle && cargo build --release --manifest-path src-tauri/Cargo.toml --bin folio-cli",
+    "tauri": "tauri",
+    "mobile:test": "vitest run mobile",
+    "mobile:typecheck": "tsc -p mobile/web/tsconfig.json --noEmit",
+    "mobile:build:web": "tsc -p mobile/web/tsconfig.json --noEmit && vite build --config mobile/web/vite.config.ts",
+    "mobile:android": "node scripts/build-mobile-android.mjs"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.5.0",
+    "@tauri-apps/plugin-dialog": "^2.2.1",
+    "@tauri-apps/plugin-opener": "^2.2.6",
+    "dompurify": "^3.2.5",
+    "foliate-js": "^1.0.1",
+    "katex": "^0.19.1",
+    "lucide-react": "^0.511.0",
+    "marked": "^15.0.12",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "zustand": "^5.0.4"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.6",
+    "@tauri-apps/cli": "^2.5.0",
+    "@types/dompurify": "^3.0.5",
+    "@types/katex": "^0.16.8",
+    "@types/react": "^19.1.4",
+    "@types/react-dom": "^19.1.4",
+    "@vitejs/plugin-react": "^4.4.1",
+    "tailwindcss": "^4.1.6",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
+  }
+}

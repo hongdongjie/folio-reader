@@ -1,0 +1,28 @@
+# Normalize text files to LF across platforms
+* text=auto eol=lf
+
+# Windows batch scripts require CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets and artifacts
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.icns binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.epub binary
+*.pdf binary
+*.zip binary
+*.exe binary
+*.dll binary
+*.msi binary
+*.db binary
+*.sqlite binary
+*.sqlite3 binary

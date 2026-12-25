@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="sugar">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Folio 总结提醒</title>
+    <style>
+      :root,
+      [data-theme="sugar"] {
+        --savor-canvas: #f9f8f5;
+        --savor-surface-low: #f3efe9;
+        --savor-surface: #eeeae3;
+        --savor-surface-high: #e8e1dc;
+        --savor-border: #e3dcd4;
+        --savor-border-strong: #d5ccc2;
+        --savor-divider: rgba(55, 53, 47, 0.08);
+        --savor-hover: rgba(55, 53, 47, 0.055);
+        --savor-ink: #37352f;
+        --savor-ink-2: #625e56;
+        --savor-ink-3: #928d84;
+        --savor-primary: #5e8253;
+        --savor-primary-hover: #4f7045;
+        --savor-accent-soft: #e6efe2;
+        --savor-accent-ink: #3a5732;
+        --folio-ok: #4f7a42;
+        --folio-ok-bg: #e3f0de;
+        --folio-warn: #b45309;
+        --folio-warn-bg: #f9ecde;
+        --folio-danger: #d94a4a;
+        --folio-danger-bg: #f6d8d8;
+      }
+
+      [data-theme="light"] {
+        --savor-canvas: #ffffff;
+        --savor-surface-low: #f7f7f5;
+        --savor-surface: #f1f1ef;
+        --savor-surface-high: #e9e9e8;
+        --savor-border: #e6e6e4;
+        --savor-border-strong: #d5d5d2;
+        --savor-divider: rgba(55, 53, 47, 0.075);
+        --savor-hover: rgba(55, 53, 47, 0.05);
+        --savor-ink: #37352f;
+        --savor-ink-2: #62605b;
+        --savor-ink-3: #95938d;
+        --savor-primary: #2e7fb8;
+        --savor-primary-hover: #256c9e;
+        --savor-accent-soft: #e2eff8;
+        --savor-accent-ink: #1e5984;
+        --folio-ok: #2e7fb8;
+        --folio-ok-bg: #e2eff8;
+        --folio-warn: #b45309;
+        --folio-warn-bg: #f9ecde;
+        --folio-danger: #d94a4a;
+        --folio-danger-bg: #f6d8d8;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        overflow: hidden;
+        background: var(--savor-canvas);
+        color: var(--savor-ink);
+        font-family: "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+
+      .notice-card {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        padding: 13px 15px 12px 17px;
+        border: 1px solid var(--savor-border-strong);
+        background: var(--savor-canvas);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 6px;
+        cursor: pointer;
+      }
+
+      .notice-card::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        width: 3.5px;
+        background: var(--notice-tone, var(--savor-primary));
+      }
+
+      .notice-card[data-outcome="completed"] {
+        --notice-tone: var(--folio-ok);
+        --notice-tone-bg: var(--folio-ok-bg);
+      }
+
+      .notice-card[data-outcome="partial"] {
+        --notice-tone: var(--folio-warn);
+        --notice-tone-bg: var(--folio-warn-bg);
+      }
+
+      .notice-card[data-outcome="failed"] {
+        --notice-tone: var(--folio-danger);
+        --notice-tone-bg: var(--folio-danger-bg);
+      }
+
+      .notice-card[data-outcome="background"] {
+        --notice-tone: var(--savor-primary);
+        --notice-tone-bg: var(--savor-accent-soft);
+      }
+
+      .notice-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .notice-title-row {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+      }
+
+      .notice-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        background: var(--notice-tone-bg, var(--savor-accent-soft));
+        color: var(--notice-tone, var(--savor-primary));
+        flex-shrink: 0;
+      }
+
+      .notice-title {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 650;
+        line-height: 1.3;
+        color: var(--savor-ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .notice-brand {
+        font-size: 10px;
+        font-weight: 600;
+        color: var(--savor-ink-3);
+        padding: 1px 6px;
+        border-radius: 9999px;
+        background: var(--savor-surface);
+        flex-shrink: 0;
+      }
+
+      .notice-close {
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        border: none;
+        background: transparent;
+        color: var(--savor-ink-3);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        cursor: pointer;
+        padding: 0;
+        flex-shrink: 0;
+        transition: background 120ms ease, color 120ms ease;
+      }
+
+      .notice-close:hover {
+        background: var(--savor-hover);
+        color: var(--savor-ink);
+      }
+
+      .notice-close:focus-visible,
+      .notice-cta:focus-visible {
+        outline: 2px solid var(--savor-primary);
+        outline-offset: 1px;
+      }
+
+      .notice-body {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+      }
+
+      .notice-book {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--savor-ink);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .notice-detail {
+        margin: 0;
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: var(--savor-ink-2);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+      }
+
+      .notice-foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding-top: 2px;
+      }
+
+      .notice-scope {
+        font-size: 10.5px;
+        color: var(--savor-ink-3);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .notice-cta {
+        border: 1px solid var(--savor-border);
+        background: var(--savor-surface-low);
+        color: var(--savor-ink);
+        font-family: inherit;
+        font-size: 11px;
+        font-weight: 500;
+        height: 24px;
+        padding: 0 10px;
+        border-radius: 7px;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background 120ms ease, border-color 120ms ease;
+      }
+
+      .notice-cta:hover {
+        background: var(--savor-surface-high);
+        border-color: var(--savor-border-strong);
+      }
+
+      .notice-card[data-outcome="failed"] .notice-cta {
+        background: var(--folio-danger-bg);
+        border-color: transparent;
+        color: var(--folio-danger);
+        font-weight: 600;
+      }
+
+      .notice-card[data-outcome="partial"] .notice-cta {
+        background: var(--folio-warn-bg);
+        border-color: transparent;
+        color: var(--folio-warn);
+        font-weight: 600;
+      }
+
+      .notice-card[data-outcome="completed"] .notice-cta,
+      .notice-card[data-outcome="background"] .notice-cta {
+        background: var(--savor-accent-soft);
+        border-color: transparent;
+        color: var(--savor-accent-ink);
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <main id="notice-card" class="notice-card" data-outcome="failed" role="status" aria-live="polite">
+      <div class="notice-head">
+        <div class="notice-title-row">
+          <span id="notice-icon" class="notice-badge" aria-hidden="true"></span>
+          <h1 id="notice-title" class="notice-title">总结提醒</h1>
+          <span class="notice-brand">Folio</span>
+        </div>
+        <button id="notice-close" type="button" class="notice-close" aria-label="关闭提醒" title="关闭提醒">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+        </button>
+      </div>
+
+      <div class="notice-body">
+        <p id="notice-book" class="notice-book"></p>
+        <p id="notice-detail" class="notice-detail"></p>
+      </div>
+
+      <div class="notice-foot">
+        <span id="notice-scope" class="notice-scope"></span>
+        <button id="notice-cta" type="button" class="notice-cta">查看详情</button>
+      </div>
+    </main>
+    <script src="/desktop-notice.js" defer></script>
+  </body>
+</html>
