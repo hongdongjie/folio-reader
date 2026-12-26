@@ -1,6 +1,6 @@
 [package]
 name = "folio-reader"
-version = "0.2.29"
+version = "0.2.30"
 description = "Folio — 纯 EPUB 与 AI 伴读原生轻量阅读器"
 authors = ["Folio Contributors"]
 license = "MIT"

@@ -1,7 +1,7 @@
 {
   "name": "folio-reader",
   "private": true,
-  "version": "0.2.29",
+  "version": "0.2.30",
   "license": "MIT",
   "type": "module",
   "description": "Folio — 纯 EPUB 与 AI 伴读原生轻量阅读器",
