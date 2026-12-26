@@ -604,8 +604,6 @@ export const useFolioBus = create<FolioUiBusState>((set, get) => ({
   latestRewrittenItemByBook: {},
 
   loadAiModels: async (provider, options) => {
-    const forceRefresh = Boolean(options?.forceRefresh);
-
     if (!isTauriRuntime()) {
       const preview = PREVIEW_MODELS[provider];
       set((s) => ({
@@ -617,33 +615,23 @@ export const useFolioBus = create<FolioUiBusState>((set, get) => ({
       return preview;
     }
 
-    const current = get();
-    if (!forceRefresh) {
-      if (current.aiModelsByProvider[provider].length === 0) {
-        const persisted = readPersistedAiModels(provider);
-        if (persisted.length > 0) {
-          set((s) => ({
-            aiModelsByProvider: { ...s.aiModelsByProvider, [provider]: persisted },
-          }));
-        }
-      }
-      const latest = get();
-      const fetchedAt = latest.aiModelsFetchedAt[provider];
-      const existingList = latest.aiModelsByProvider[provider];
-      if (
-        fetchedAt > 0 &&
-        Date.now() - fetchedAt < AI_MODELS_REFRESH_TTL_MS &&
-        existingList.length > 0
-      ) {
-        return existingList;
-      }
-      const inflight = inflightModelRequests[provider];
-      if (inflight) {
-        return inflight;
-      }
-    }
+    const inflight = inflightModelRequests[provider];
+    if (inflight) return inflight;
 
+    const current = get();
+    // A failed manual refresh must also bypass the backend's previous success on retry.
+    const forceRefresh = Boolean(options?.forceRefresh || current.aiModelsError[provider]);
+    const existing = current.aiModelsByProvider[provider];
+    const fetchedAt = current.aiModelsFetchedAt[provider];
+    const age = Date.now() - fetchedAt;
+    const fresh = existing.length > 0 && fetchedAt > 0 && age >= 0 && age < AI_MODELS_REFRESH_TTL_MS;
+    if (!forceRefresh && fresh) return existing;
+
+    const visible = fresh || (provider !== "codex" && existing.length > 0)
+      ? existing
+      : readPersistedAiModels(provider);
     set((s) => ({
+      aiModelsByProvider: { ...s.aiModelsByProvider, [provider]: visible },
       aiModelsLoading: { ...s.aiModelsLoading, [provider]: true },
       aiModelsError: { ...s.aiModelsError, [provider]: null },
     }));
@@ -656,37 +644,24 @@ export const useFolioBus = create<FolioUiBusState>((set, get) => ({
           forceRefresh ? { provider, forceRefresh: true } : { provider },
         );
         const clean = sanitizeAiModelOptions(raw);
-        if (clean.length > 0) {
-          writePersistedAiModels(provider, clean);
-          set((s) => ({
-            aiModelsByProvider: { ...s.aiModelsByProvider, [provider]: clean },
-            aiModelsFetchedAt: { ...s.aiModelsFetchedAt, [provider]: Date.now() },
-            aiModelsLoading: { ...s.aiModelsLoading, [provider]: false },
-            aiModelsError: { ...s.aiModelsError, [provider]: null },
-          }));
-          return clean;
-        }
-        const existing = get().aiModelsByProvider[provider];
-        const cached = existing.length > 0 ? existing : readPersistedAiModels(provider);
+        if (clean.length === 0) throw new Error("未返回可用模型列表");
+        writePersistedAiModels(provider, clean);
         set((s) => ({
-          aiModelsByProvider:
-            cached.length > 0
-              ? { ...s.aiModelsByProvider, [provider]: cached }
-              : s.aiModelsByProvider,
+          aiModelsByProvider: { ...s.aiModelsByProvider, [provider]: clean },
+          aiModelsFetchedAt: { ...s.aiModelsFetchedAt, [provider]: Date.now() },
           aiModelsLoading: { ...s.aiModelsLoading, [provider]: false },
-          aiModelsError: { ...s.aiModelsError, [provider]: "未返回可用模型列表" },
+          aiModelsError: { ...s.aiModelsError, [provider]: null },
         }));
-        return cached;
+        return clean;
       } catch (err) {
-        const existing = get().aiModelsByProvider[provider];
-        const cached = existing.length > 0 ? existing : readPersistedAiModels(provider);
+        const cached = existing.length > 0
+          ? existing
+          : readPersistedAiModels(provider, { allowStale: true });
+        const message = err instanceof Error ? err.message : String(err);
         set((s) => ({
-          aiModelsByProvider:
-            cached.length > 0
-              ? { ...s.aiModelsByProvider, [provider]: cached }
-              : s.aiModelsByProvider,
+          aiModelsByProvider: { ...s.aiModelsByProvider, [provider]: cached },
           aiModelsLoading: { ...s.aiModelsLoading, [provider]: false },
-          aiModelsError: { ...s.aiModelsError, [provider]: String(err) },
+          aiModelsError: { ...s.aiModelsError, [provider]: message || "未返回可用模型列表" },
         }));
         return cached;
       } finally {

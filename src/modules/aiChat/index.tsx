@@ -20,6 +20,7 @@ import {
   toChatAttachmentInput,
 } from "@/lib/selectionExtract";
 import { useAppStore } from "@/stores/appStore";
+import { ModelRefreshWarning } from "@/components/ModelRefreshWarning";
 import {
   notifyToast,
   useFolioBus,
@@ -259,32 +260,21 @@ export function AiChatPanel({
     (aiModelsLoading[provider] ||
       (currentModels.length === 0 && aiModelsFetchedAt[provider] === 0 && !modelsError));
 
-  const [modelId, setModelId] = useState<string>(() => {
-    const initial = getInitialModelsForProvider(
-      "antigravity",
-      isTauriRuntime(),
-      useFolioBus.getState().aiModelsByProvider.antigravity,
-    );
-    return reconcileModelSelection(initial, "", "").modelId;
-  });
-  const [effort, setEffort] = useState<string>(() => {
-    const initial = getInitialModelsForProvider(
-      "antigravity",
-      isTauriRuntime(),
-      useFolioBus.getState().aiModelsByProvider.antigravity,
-    );
-    return reconcileModelSelection(initial, "", "").effort;
-  });
+  const [modelPref, setModelPref] = useState({ modelId: "", reasoningEffort: "" });
+  const { modelId, effort } = reconcileModelSelection(
+    currentModels, modelPref.modelId, modelPref.reasoningEffort,
+  );
+
+  const selectProvider = (next: AiProvider) => {
+    if (provider === next) return;
+    setProvider(next);
+    setModelPref({ modelId: "", reasoningEffort: "" });
+  };
 
   const msgsRef = useRef<HTMLDivElement | null>(null);
   const selectedSessionRef = useRef<string | null>(selectedSessionId);
   selectedSessionRef.current = selectedSessionId;
   const lastSyncedSessionIdRef = useRef<string | null>(null);
-  const pendingSessionPrefRef = useRef<{
-    provider: AiProvider;
-    modelId: string;
-    effort: string;
-  } | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const sendingRef = useRef(false);
 
@@ -369,49 +359,12 @@ export function AiChatPanel({
     if (lastSyncedSessionIdRef.current === activeSession.id) return;
     lastSyncedSessionIdRef.current = activeSession.id;
 
-    const sessProvider: AiProvider =
-      activeSession.provider === "codex" ? "codex" : "antigravity";
-    pendingSessionPrefRef.current = {
-      provider: sessProvider,
+    setProvider(activeSession.provider === "codex" ? "codex" : "antigravity");
+    setModelPref({
       modelId: activeSession.modelId,
-      effort: activeSession.reasoningEffort,
-    };
-    if (sessProvider !== provider) {
-      setProvider(sessProvider);
-    } else if (currentModels.length > 0) {
-      const reconciled = reconcileModelSelection(
-        currentModels,
-        activeSession.modelId,
-        activeSession.reasoningEffort,
-      );
-      setModelId(reconciled.modelId);
-      setEffort(reconciled.effort);
-      pendingSessionPrefRef.current = null;
-    }
-  }, [activeSession, provider, currentModels]);
-
-  // Reconcile selected model & reasoning effort whenever available models change
-  useEffect(() => {
-    if (currentModels.length === 0) {
-      if (modelId !== "") setModelId("");
-      if (effort !== "") setEffort("");
-      return;
-    }
-    const pending =
-      pendingSessionPrefRef.current && pendingSessionPrefRef.current.provider === provider
-        ? pendingSessionPrefRef.current
-        : null;
-    const reconciled = reconcileModelSelection(
-      currentModels,
-      pending ? pending.modelId : modelId,
-      pending ? pending.effort : effort,
-    );
-    if (reconciled.modelId !== modelId) setModelId(reconciled.modelId);
-    if (reconciled.effort !== effort) setEffort(reconciled.effort);
-    if (pending) {
-      pendingSessionPrefRef.current = null;
-    }
-  }, [currentModels, provider, modelId, effort]);
+      reasoningEffort: activeSession.reasoningEffort,
+    });
+  }, [activeSession]);
 
   const currentModelObj = useMemo(
     () => currentModels.find((m) => m.id === modelId) ?? currentModels[0] ?? null,
@@ -762,9 +715,9 @@ export function AiChatPanel({
     sendingRef.current = true;
     setSending(true);
     try {
-      if (!targetModel) {
+      if (!targetModel || loadingModels) {
         const loaded = await loadAiModels(provider);
-        const reconciled = reconcileModelSelection(loaded, modelId, effort);
+        const reconciled = reconcileModelSelection(loaded, modelPref.modelId, modelPref.reasoningEffort);
         if (!reconciled.modelId) {
           sendingRef.current = false;
           setSending(false);
@@ -773,8 +726,6 @@ export function AiChatPanel({
         }
         targetModel = reconciled.modelId;
         targetEffort = reconciled.effort;
-        setModelId(reconciled.modelId);
-        setEffort(reconciled.effort);
       }
 
       if (!sessionId) {
@@ -1335,20 +1286,14 @@ export function AiChatPanel({
               <button
                 type="button"
                 className={provider === "antigravity" ? "active" : ""}
-                onClick={() => {
-                  pendingSessionPrefRef.current = null;
-                  setProvider("antigravity");
-                }}
+                onClick={() => selectProvider("antigravity")}
               >
                 Antigravity
               </button>
               <button
                 type="button"
                 className={provider === "codex" ? "active" : ""}
-                onClick={() => {
-                  pendingSessionPrefRef.current = null;
-                  setProvider("codex");
-                }}
+                onClick={() => selectProvider("codex")}
               >
                 Codex
               </button>
@@ -1358,17 +1303,15 @@ export function AiChatPanel({
               <select
                 className="mini-select"
                 aria-label="选择模型"
-                disabled={loadingModels && currentModels.length === 0}
+                disabled={currentModels.length === 0}
                 value={currentModelObj?.id ?? ""}
                 onChange={(e) => {
-                  pendingSessionPrefRef.current = null;
                   const reconciled = reconcileModelSelection(
                     currentModels,
                     e.target.value,
                     effort,
                   );
-                  setModelId(reconciled.modelId);
-                  setEffort(reconciled.effort);
+                  setModelPref({ modelId: reconciled.modelId, reasoningEffort: reconciled.effort });
                 }}
               >
                 {currentModels.length === 0 ? (
@@ -1384,16 +1327,17 @@ export function AiChatPanel({
                 )}
               </select>
 
-              {currentModels.length === 0 && !loadingModels && modelsError && (
+              {tauriRuntime && (provider === "codex" || modelsError) && (
                 <button
                   type="button"
                   className="icon-btn"
                   style={{ width: 24, height: 24 }}
-                  title="重新加载模型列表"
+                  disabled={loadingModels}
+                  title={loadingModels ? "正在刷新模型列表…" : "重新加载模型列表"}
                   aria-label="重新加载模型列表"
                   onClick={() => void loadAiModels(provider, { forceRefresh: true })}
                 >
-                  <RefreshCw size={12} />
+                  <RefreshCw size={12} className={loadingModels ? "folio-spin" : undefined} />
                 </button>
               )}
 
@@ -1402,11 +1346,8 @@ export function AiChatPanel({
                   className="mini-select"
                   aria-label="推理强度"
                   value={effort}
-                  onChange={(e) => {
-                    pendingSessionPrefRef.current = null;
-                    setEffort(e.target.value);
-                  }}
-                  style={{ maxWidth: 74 }}
+                  onChange={(e) => setModelPref({ modelId, reasoningEffort: e.target.value })}
+                  style={{ maxWidth: 96 }}
                 >
                   {currentModelObj.supportedEfforts.map((eff) => (
                     <option key={eff} value={eff}>
@@ -1417,6 +1358,7 @@ export function AiChatPanel({
               )}
             </div>
           </div>
+          <ModelRefreshWarning error={modelsError} cached={currentModels.length > 0} />
         </div>
       </div>
       {attachmentLightbox && (

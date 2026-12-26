@@ -9,6 +9,7 @@ import {
 } from "@/lib/aiModels";
 import { isTauriRuntime } from "@/lib/tauriClient";
 import { useFolioBus, type RegenerateSummaryItemOverride } from "@/components/folioUiBus";
+import { ModelRefreshWarning } from "@/components/ModelRefreshWarning";
 
 export interface PopoverAnchorRect {
   top: number;
@@ -122,10 +123,15 @@ export function NoteRegeneratePopover({
   );
 
   const [provider, setProvider] = useState<AiProvider>(initialPrefs.provider);
-  const [modelId, setModelId] = useState<string>(initialPrefs[initialPrefs.provider].modelId);
-  const [effort, setEffort] = useState<string>(
-    initialPrefs[initialPrefs.provider].reasoningEffort,
+  const [modelPref, setModelPref] = useState(initialPrefs[initialPrefs.provider]);
+  const activeModels = useMemo(
+    () => getInitialModelsForProvider(provider, tauriRuntime, aiModelsByProvider[provider]),
+    [provider, tauriRuntime, aiModelsByProvider],
   );
+  const { modelId, effort } = reconcileModelSelection(
+    activeModels, modelPref.modelId, modelPref.reasoningEffort,
+  );
+  const modelsError = tauriRuntime ? aiModelsError[provider] : null;
   const userEditedRef = useRef(false);
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
@@ -166,7 +172,7 @@ export function NoteRegeneratePopover({
         ? prev
         : next,
     );
-  }, [anchorRect, provider, modelId, effort]);
+  }, [anchorRect, provider, modelId, effort, modelsError]);
 
   // Hydrate persisted rewrite prefs if not loaded yet
   useEffect(() => {
@@ -174,23 +180,8 @@ export function NoteRegeneratePopover({
     let active = true;
     void loadRewritePrefs().then((loaded) => {
       if (!active || userEditedRef.current) return;
-      const nextProv = loaded.provider;
-      const pref = loaded[nextProv];
-      setProvider(nextProv);
-      const bus = useFolioBus.getState();
-      const models = getInitialModelsForProvider(
-        nextProv,
-        isTauriRuntime(),
-        bus.aiModelsByProvider[nextProv],
-      );
-      if (models.length === 0) {
-        setModelId(pref.modelId);
-        setEffort(pref.reasoningEffort);
-      } else {
-        const reconciled = reconcileModelSelection(models, pref.modelId, pref.reasoningEffort);
-        setModelId(reconciled.modelId);
-        setEffort(reconciled.effort);
-      }
+      setProvider(loaded.provider);
+      setModelPref(loaded[loaded.provider]);
     });
     return () => {
       active = false;
@@ -202,23 +193,10 @@ export function NoteRegeneratePopover({
     void loadAiModels(provider);
   }, [provider, loadAiModels]);
 
-  const activeModels = useMemo(
-    () => getInitialModelsForProvider(provider, tauriRuntime, aiModelsByProvider[provider]),
-    [provider, tauriRuntime, aiModelsByProvider],
-  );
-
   const loadingModels =
     tauriRuntime &&
     (aiModelsLoading[provider] ||
       (activeModels.length === 0 && aiModelsFetchedAt[provider] === 0 && !aiModelsError[provider]));
-
-  // Reconcile selection once models load without wiping remembered values while empty
-  useEffect(() => {
-    if (activeModels.length === 0) return;
-    const reconciled = reconcileModelSelection(activeModels, modelId, effort);
-    if (reconciled.modelId !== modelId) setModelId(reconciled.modelId);
-    if (reconciled.effort !== effort) setEffort(reconciled.effort);
-  }, [activeModels, modelId, effort]);
 
   const activeModelObj = useMemo(
     () => activeModels.find((m) => m.id === modelId) ?? activeModels[0] ?? null,
@@ -263,34 +241,14 @@ export function NoteRegeneratePopover({
 
     const bus = useFolioBus.getState();
     const latestPrefs = bus.rewritePrefsLoaded ? bus.rewritePrefs : readPersistedRewritePrefs();
-    const pref = latestPrefs[nextProvider];
-    const models = getInitialModelsForProvider(
-      nextProvider,
-      isTauriRuntime(),
-      bus.aiModelsByProvider[nextProvider],
-    );
-
-    if (models.length === 0) {
-      setModelId(pref.modelId);
-      setEffort(pref.reasoningEffort);
-      void saveRewritePrefs({ provider: nextProvider });
-    } else {
-      const reconciled = reconcileModelSelection(models, pref.modelId, pref.reasoningEffort);
-      setModelId(reconciled.modelId);
-      setEffort(reconciled.effort);
-      void saveRewritePrefs({
-        provider: nextProvider,
-        modelId: reconciled.modelId,
-        reasoningEffort: reconciled.effort,
-      });
-    }
+    setModelPref(latestPrefs[nextProvider]);
+    void saveRewritePrefs({ provider: nextProvider });
   };
 
   const handleSelectModel = (nextModelId: string) => {
     userEditedRef.current = true;
     const reconciled = reconcileModelSelection(activeModels, nextModelId, effort);
-    setModelId(reconciled.modelId);
-    setEffort(reconciled.effort);
+    setModelPref({ modelId: reconciled.modelId, reasoningEffort: reconciled.effort });
     void saveRewritePrefs({
       provider,
       modelId: reconciled.modelId,
@@ -300,11 +258,10 @@ export function NoteRegeneratePopover({
 
   const handleSelectEffort = (nextEffort: string) => {
     userEditedRef.current = true;
-    const effectiveModelId = activeModelObj?.id ?? modelId;
-    setEffort(nextEffort);
+    setModelPref({ modelId, reasoningEffort: nextEffort });
     void saveRewritePrefs({
       provider,
-      modelId: effectiveModelId,
+      modelId,
       reasoningEffort: nextEffort,
     });
   };
@@ -315,22 +272,10 @@ export function NoteRegeneratePopover({
       onTriggerRegenerate(item);
       return;
     }
-    const effectiveModelId = activeModelObj?.id ?? modelId;
-    const reconciled =
-      activeModels.length > 0
-        ? reconcileModelSelection(activeModels, effectiveModelId, effort)
-        : { modelId: effectiveModelId, effort };
-    void saveRewritePrefs({
-      provider,
-      modelId: reconciled.modelId || undefined,
-      reasoningEffort: reconciled.effort || undefined,
-    });
+    const target = { provider, modelId, reasoningEffort: effort || undefined };
+    void saveRewritePrefs(target);
     onClose();
-    onTriggerRegenerate(item, {
-      provider,
-      modelId: reconciled.modelId || undefined,
-      reasoningEffort: reconciled.effort || undefined,
-    });
+    onTriggerRegenerate(item, target);
   };
 
   const supportedEfforts = activeModelObj?.supportedEfforts ?? [];
@@ -408,7 +353,7 @@ export function NoteRegeneratePopover({
           id="folio-regen-model-select"
           className="regen-popover-select"
           aria-label="选择重写模型"
-          disabled={loadingModels && activeModels.length === 0}
+          disabled={activeModels.length === 0}
           value={activeModelObj?.id ?? ""}
           onChange={(e) => handleSelectModel(e.target.value)}
         >
@@ -422,6 +367,7 @@ export function NoteRegeneratePopover({
             ))
           )}
         </select>
+        <ModelRefreshWarning error={modelsError} cached={activeModels.length > 0} />
       </div>
 
       {/* 3. Reasoning Effort Segmented Control */}
@@ -469,7 +415,7 @@ export function NoteRegeneratePopover({
           <button
             type="button"
             className="btn-filled regen-popover-action"
-            disabled={loadingModels && activeModels.length === 0}
+            disabled={activeModels.length === 0}
             onClick={handleActionClick}
           >
             <RotateCw size={11} strokeWidth={2} />

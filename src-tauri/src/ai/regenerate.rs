@@ -2,9 +2,7 @@ use crate::ai::agy_acp::{
     fallback_agy_models, resolve_agy_binary, run_agy_turn_with_diagnostics, AgyPolicy,
     AgyTurnDiagnostics,
 };
-use crate::ai::codex_app::{
-    fallback_codex_models, resolve_codex_binary, run_codex_turn, CodexPolicy,
-};
+use crate::ai::codex_app::{resolve_codex_binary, run_codex_turn, CodexPolicy};
 use crate::ai::commands::load_persisted_models;
 use crate::ai::markdown_summary::{
     extract_bracketed_links, extract_folio_epub_zip_paths,
@@ -218,12 +216,10 @@ pub struct ResolvedRewriteTarget {
 
 fn models_for_provider(conn: &Connection, provider: &str) -> Vec<AiModelOption> {
     let persisted = load_persisted_models(conn, provider);
-    if !persisted.is_empty() {
-        persisted
-    } else if provider == "codex" {
-        fallback_codex_models()
-    } else {
+    if persisted.is_empty() && provider == "antigravity" {
         fallback_agy_models()
+    } else {
+        persisted
     }
 }
 

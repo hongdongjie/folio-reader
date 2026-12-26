@@ -1340,13 +1340,10 @@ export function SummaryModule({ bookId }: { bookId: string }) {
           preferredEffort = preferredEffort || prefs[targetProvider].reasoningEffort;
         }
 
-        let models = getInitialModelsForProvider(
-          targetProvider,
-          true,
-          useFolioBus.getState().aiModelsByProvider[targetProvider],
-        );
-        if (models.length === 0) {
-          models = await loadAiModels(targetProvider);
+        const models = await loadAiModels(targetProvider);
+        if (targetProvider === "codex" && models.length === 0) {
+          notifyToast(useFolioBus.getState().aiModelsError.codex || "无法加载 Codex 模型列表");
+          return;
         }
         const reconciled = reconcileModelSelection(models, preferredModel, preferredEffort);
 

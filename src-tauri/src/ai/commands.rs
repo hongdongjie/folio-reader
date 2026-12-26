@@ -8,8 +8,7 @@ use crate::ai::chat::{
     prepare_chat_turn_workspace, read_chat_attachment_data_url, update_chat_session_runtime,
 };
 use crate::ai::codex_app::{
-    fallback_codex_models, list_codex_models_live, resolve_codex_binary,
-    run_codex_turn_with_images, CodexPolicy,
+    list_codex_models_live, resolve_codex_binary, run_codex_turn_with_images, CodexPolicy,
 };
 use crate::ai::dispatch::{cancel_summary_dispatch, start_summary_dispatch};
 use crate::ai::redact::redact_secrets;
@@ -46,16 +45,28 @@ pub fn load_persisted_models(
     provider: &str,
 ) -> Vec<AiModelOption> {
     let key = model_cache_setting_key(provider);
-    let raw: Option<String> = conn
+    let stored: Option<(String, String)> = conn
         .query_row(
-            "SELECT value_json FROM app_settings WHERE key = ?1",
+            "SELECT value_json, updated_at FROM app_settings WHERE key = ?1",
             params![key],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()
         .ok()
         .flatten();
-    raw.and_then(|json| serde_json::from_str::<Vec<AiModelOption>>(&json).ok())
+    let Some((json, updated_at)) = stored else {
+        return Vec::new();
+    };
+    // A direct note rewrite can run before the picker has ever been opened.
+    if provider == "codex" {
+        let age = chrono::DateTime::parse_from_rfc3339(&updated_at)
+            .ok()
+            .and_then(|ts| (chrono::Utc::now() - ts.to_utc()).to_std().ok());
+        if !age.is_some_and(|elapsed| elapsed < MODEL_CACHE_TTL) {
+            return Vec::new();
+        }
+    }
+    serde_json::from_str::<Vec<AiModelOption>>(&json)
         .map(|list| {
             list.into_iter()
                 .filter(|m| !m.id.trim().is_empty() && !m.display_name.trim().is_empty())
@@ -417,8 +428,12 @@ pub async fn ai_models_list(
             }
             Ok(models)
         }
+        // Only successful model/list results may renew the frontend's Codex cache.
+        // The UI retains its last list for offline use and shows the refresh error.
+        Err(err) if provider == "codex" => Err(err),
+        Ok(_) => Err("未返回可用模型列表".into()),
         _ => {
-            // Prefer stale in-memory live list before persisted cache or static fallback
+            // Preserve Antigravity's existing offline fallback order.
             {
                 let cache = ai.model_cache.lock().await;
                 if let Some((_, models)) = cache.get(&provider) {
@@ -433,11 +448,7 @@ pub async fn ai_models_list(
                     return Ok(persisted);
                 }
             }
-            Ok(if provider == "antigravity" {
-                fallback_agy_models()
-            } else {
-                fallback_codex_models()
-            })
+            Ok(fallback_agy_models())
         }
     }
 }

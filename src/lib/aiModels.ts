@@ -207,6 +207,7 @@ export function writePersistedRewritePrefs(prefs: SummaryRewritePrefs): void {
 interface StoredAiModelsMap {
   antigravity?: unknown;
   codex?: unknown;
+  codexFetchedAt?: number;
 }
 
 export function sanitizeAiModelOptions(raw: unknown): AiModelOption[] {
@@ -253,12 +254,22 @@ export function sanitizeAiModelOptions(raw: unknown): AiModelOption[] {
   return out;
 }
 
-export function readPersistedAiModels(provider: AiProvider): AiModelOption[] {
+export function readPersistedAiModels(
+  provider: AiProvider,
+  { allowStale = false }: { allowStale?: boolean } = {},
+): AiModelOption[] {
   try {
     if (typeof window === "undefined" || !window.localStorage) return [];
     const raw = window.localStorage.getItem(AI_MODELS_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw) as StoredAiModelsMap;
+    // Older versions saved fallback results without recording a successful query.
+    if (provider === "codex" && !allowStale) {
+      const fetchedAt = parsed?.codexFetchedAt;
+      if (typeof fetchedAt !== "number" || !Number.isFinite(fetchedAt)) return [];
+      const age = Date.now() - fetchedAt;
+      if (age < 0 || age >= AI_MODELS_REFRESH_TTL_MS) return [];
+    }
     return sanitizeAiModelOptions(parsed?.[provider]);
   } catch {
     return [];
@@ -283,6 +294,7 @@ export function writePersistedAiModels(provider: AiProvider, models: AiModelOpti
       }
     }
     current[provider] = clean;
+    if (provider === "codex") current.codexFetchedAt = Date.now();
     window.localStorage.setItem(AI_MODELS_STORAGE_KEY, JSON.stringify(current));
   } catch {
     // ignore storage errors

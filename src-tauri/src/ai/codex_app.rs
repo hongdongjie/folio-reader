@@ -1,4 +1,4 @@
-use crate::ai::agy_acp::{build_hidden_command, find_in_path};
+use crate::ai::agy_acp::build_hidden_command;
 use crate::ai::chat::ChatTurnImage;
 use crate::ai::redact::{
     redact_secrets, resolve_contained_path, validate_manual_task_workspace, validate_workspace_dir,
@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin};
 use tokio::sync::{mpsc, oneshot, watch, Mutex};
@@ -43,83 +43,59 @@ pub fn resolve_codex_binary() -> Option<PathBuf> {
 
     #[cfg(windows)]
     {
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            let root = PathBuf::from(&local_app_data)
-                .join("OpenAI")
-                .join("Codex")
-                .join("bin");
-            if root.is_dir() {
-                let mut candidates: Vec<(SystemTime, PathBuf)> = Vec::new();
-                if let Ok(entries) = std::fs::read_dir(&root) {
-                    for entry in entries.flatten() {
-                        if entry.path().is_dir() {
-                            let exe = entry.path().join("codex.exe");
-                            if exe.is_file() {
-                                let mtime = std::fs::metadata(&exe)
-                                    .and_then(|m| m.modified())
-                                    .unwrap_or(SystemTime::UNIX_EPOCH);
-                                candidates.push((mtime, exe));
-                            }
-                        }
-                    }
-                }
-                candidates.sort_by(|a, b| b.0.cmp(&a.0));
-                if let Some((_, newest)) = candidates.into_iter().next() {
-                    return Some(newest);
-                }
-            }
-        }
-        if let Ok(appdata) = std::env::var("APPDATA") {
-            for name in ["codex.cmd", "codex.exe"] {
-                let candidate = PathBuf::from(&appdata).join("npm").join(name);
-                if candidate.is_file() {
-                    return Some(candidate);
-                }
-            }
-        }
-        if let Some(found) = find_in_path(&["codex.exe", "codex.cmd", "codex.bat", "codex"]) {
-            return Some(found);
-        }
+        resolve_windows_codex_binary(
+            &std::env::var_os("PATH").unwrap_or_default(),
+            std::env::var_os("LOCALAPPDATA").map(PathBuf::from),
+            std::env::var_os("APPDATA").map(PathBuf::from),
+        )
     }
 
     #[cfg(not(windows))]
     {
-        if let Some(found) = find_in_path(&["codex"]) {
-            return Some(found);
+        crate::ai::agy_acp::find_in_path(&["codex"])
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn resolve_windows_codex_binary(
+    search_path: &std::ffi::OsStr,
+    local: Option<PathBuf>,
+    roaming: Option<PathBuf>,
+) -> Option<PathBuf> {
+    // Prefer the CLI the user runs in a terminal. Desktop builds can leave older
+    // private copies in versioned directories even after the CLI is updated.
+    for dir in std::env::split_paths(search_path).filter(|dir| dir.is_absolute()) {
+        for name in ["codex.exe", "codex.cmd", "codex.bat"] {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
         }
     }
 
-    None
-}
+    if let Some(local) = local {
+        let root = local.join("OpenAI").join("Codex").join("bin");
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            let latest = entries
+                .flatten()
+                .map(|entry| entry.path().join("codex.exe"))
+                .filter(|exe| exe.is_file())
+                .max_by_key(|exe| exe.metadata().and_then(|m| m.modified()).ok());
+            if latest.is_some() {
+                return latest;
+            }
+        }
+        let exe = root.join("codex.exe");
+        if exe.is_file() {
+            return Some(exe);
+        }
+    }
 
-pub fn fallback_codex_models() -> Vec<AiModelOption> {
-    vec![
-        AiModelOption {
-            id: "gpt-6-luna".into(),
-            display_name: "GPT-6-Luna".into(),
-            default_effort: "medium".into(),
-            supported_efforts: vec![
-                "low".into(),
-                "medium".into(),
-                "high".into(),
-                "xhigh".into(),
-                "max".into(),
-            ],
-            is_default: true,
-        },
-        AiModelOption {
-            id: "gpt-5.6-terra".into(),
-            display_name: "GPT-5.6-Terra".into(),
-            default_effort: "high".into(),
-            supported_efforts: vec![
-                "low".into(),
-                "medium".into(),
-                "high".into(),
-                "xhigh".into(),
-            ],
-            is_default: false,
-        },
-    ]
+    let npm = roaming?.join("npm");
+    ["codex.cmd", "codex.exe"]
+        .into_iter()
+        .map(|name| npm.join(name))
+        .find(|candidate| candidate.is_file())
 }
 
 fn reader_sandbox_config() -> Value {
@@ -271,7 +247,7 @@ impl CodexRpcProcess {
                 "clientInfo": {
                     "name": "folio_reader",
                     "title": "Folio Reader",
-                    "version": "0.1.0"
+                    "version": env!("CARGO_PKG_VERSION")
                 }
             }),
             Duration::from_secs(20),

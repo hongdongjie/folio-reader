@@ -29,6 +29,7 @@ import {
 } from "@/lib/aiModels";
 import { callIpc, isTauriRuntime, subscribeEvent } from "@/lib/tauriClient";
 import { useAppStore } from "@/stores/appStore";
+import { ModelRefreshWarning } from "@/components/ModelRefreshWarning";
 import {
   dismissSummaryNoticesForBook,
   notifyToast,
@@ -368,26 +369,8 @@ export function DispatchModule({ bookId }: { bookId: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [reindexing, setReindexing] = useState(false);
 
-  const [modelId, setModelId] = useState<string>(() => {
-    const pref = initialPrefs[initialProvider];
-    const initial = getInitialModelsForProvider(
-      initialProvider,
-      isTauriRuntime(),
-      useFolioBus.getState().aiModelsByProvider[initialProvider],
-    );
-    if (initial.length === 0) return pref.modelId;
-    return reconcileModelSelection(initial, pref.modelId, pref.reasoningEffort).modelId;
-  });
-  const [effort, setEffort] = useState<string>(() => {
-    const pref = initialPrefs[initialProvider];
-    const initial = getInitialModelsForProvider(
-      initialProvider,
-      isTauriRuntime(),
-      useFolioBus.getState().aiModelsByProvider[initialProvider],
-    );
-    if (initial.length === 0) return pref.reasoningEffort;
-    return reconcileModelSelection(initial, pref.modelId, pref.reasoningEffort).effort;
-  });
+  // Keep the user's choice separate from the default of a temporary cached list.
+  const [modelPref, setModelPref] = useState(initialPrefs[initialProvider]);
 
   const [liveProgress, setLiveProgress] = useState<LiveProgressState | null>(null);
   const statusBannerRef = useRef<HTMLDivElement | null>(null);
@@ -400,25 +383,7 @@ export function DispatchModule({ bookId }: { bookId: string }) {
       if (!active || userEditedPrefsRef.current) return;
       setChannel(prefs.channel);
       if (prefs.channel !== "gemini_web_zip") {
-        const prov: AiProvider = prefs.channel;
-        const pref = prefs[prov];
-        const models = getInitialModelsForProvider(
-          prov,
-          isTauriRuntime(),
-          useFolioBus.getState().aiModelsByProvider[prov],
-        );
-        if (models.length === 0) {
-          setModelId(pref.modelId);
-          setEffort(pref.reasoningEffort);
-        } else {
-          const reconciled = reconcileModelSelection(
-            models,
-            pref.modelId,
-            pref.reasoningEffort,
-          );
-          setModelId(reconciled.modelId);
-          setEffort(reconciled.effort);
-        }
+        setModelPref(prefs[prefs.channel]);
       }
     });
     return () => {
@@ -523,14 +488,9 @@ export function DispatchModule({ bookId }: { bookId: string }) {
     void loadAiModels(channel);
   }, [channel, loadAiModels]);
 
-  // Reconcile selected model & reasoning effort once available models have loaded
-  // (never clear remembered modelId/effort while the model list is still empty/loading)
-  useEffect(() => {
-    if (channel === "gemini_web_zip" || activeProviderModels.length === 0) return;
-    const reconciled = reconcileModelSelection(activeProviderModels, modelId, effort);
-    if (reconciled.modelId !== modelId) setModelId(reconciled.modelId);
-    if (reconciled.effort !== effort) setEffort(reconciled.effort);
-  }, [channel, activeProviderModels, modelId, effort]);
+  const { modelId, effort } = reconcileModelSelection(
+    activeProviderModels, modelPref.modelId, modelPref.reasoningEffort,
+  );
 
   const handleSelectChannel = useCallback(
     (nextChannel: SummaryChannel) => {
@@ -541,24 +501,7 @@ export function DispatchModule({ bookId }: { bookId: string }) {
         const latestPrefs = bus.dispatchPrefsLoaded
           ? bus.dispatchPrefs
           : readPersistedDispatchPrefs();
-        const pref = latestPrefs[nextChannel];
-        const models = getInitialModelsForProvider(
-          nextChannel,
-          isTauriRuntime(),
-          bus.aiModelsByProvider[nextChannel],
-        );
-        if (models.length === 0) {
-          setModelId(pref.modelId);
-          setEffort(pref.reasoningEffort);
-        } else {
-          const reconciled = reconcileModelSelection(
-            models,
-            pref.modelId,
-            pref.reasoningEffort,
-          );
-          setModelId(reconciled.modelId);
-          setEffort(reconciled.effort);
-        }
+        setModelPref(latestPrefs[nextChannel]);
       }
       void saveDispatchPrefs({ channel: nextChannel });
     },
@@ -775,18 +718,11 @@ export function DispatchModule({ bookId }: { bookId: string }) {
 
     setSubmitting(true);
     try {
-      let effectiveModel = opts?.modelId ?? modelId;
-      let effectiveEffort = opts?.reasoningEffort ?? effort;
+      let effectiveModel = opts?.modelId ?? modelPref.modelId;
+      let effectiveEffort = opts?.reasoningEffort ?? modelPref.reasoningEffort;
 
       if (targetChannel !== "gemini_web_zip") {
-        let modelsForChannel = getInitialModelsForProvider(
-          targetChannel,
-          true,
-          useFolioBus.getState().aiModelsByProvider[targetChannel],
-        );
-        if (modelsForChannel.length === 0) {
-          modelsForChannel = await loadAiModels(targetChannel);
-        }
+        const modelsForChannel = await loadAiModels(targetChannel);
         const reconciled = reconcileModelSelection(
           modelsForChannel,
           effectiveModel,
@@ -799,8 +735,7 @@ export function DispatchModule({ bookId }: { bookId: string }) {
         effectiveModel = reconciled.modelId;
         effectiveEffort = reconciled.effort;
         if (targetChannel === channel) {
-          setModelId(reconciled.modelId);
-          setEffort(reconciled.effort);
+          setModelPref({ modelId: effectiveModel, reasoningEffort: effectiveEffort });
         }
       }
 
@@ -1348,7 +1283,7 @@ export function DispatchModule({ bookId }: { bookId: string }) {
                       className="mini-select"
                       style={{ height: 26 }}
                       aria-label="选择总结模型"
-                      disabled={loadingModels && activeProviderModels.length === 0}
+                      disabled={activeProviderModels.length === 0}
                       value={activeModelObj?.id ?? ""}
                       onChange={(e) => {
                         userEditedPrefsRef.current = true;
@@ -1357,8 +1292,10 @@ export function DispatchModule({ bookId }: { bookId: string }) {
                           e.target.value,
                           effort,
                         );
-                        setModelId(reconciled.modelId);
-                        setEffort(reconciled.effort);
+                        setModelPref({
+                          modelId: reconciled.modelId,
+                          reasoningEffort: reconciled.effort,
+                        });
                         void saveDispatchPrefs({
                           channel,
                           provider: activeProvider,
@@ -1385,17 +1322,17 @@ export function DispatchModule({ bookId }: { bookId: string }) {
                         <span>强度</span>
                         <select
                           className="mini-select"
-                          style={{ height: 26, maxWidth: 86 }}
+                          style={{ height: 26, maxWidth: 96 }}
                           aria-label="选择推理强度"
                           value={effort}
                           onChange={(e) => {
                             userEditedPrefsRef.current = true;
                             const nextEffort = e.target.value;
-                            setEffort(nextEffort);
+                            setModelPref({ modelId, reasoningEffort: nextEffort });
                             void saveDispatchPrefs({
                               channel,
                               provider: activeProvider,
-                              modelId: activeModelObj?.id ?? modelId,
+                              modelId,
                               reasoningEffort: nextEffort,
                             });
                           }}
@@ -1419,8 +1356,11 @@ export function DispatchModule({ bookId }: { bookId: string }) {
                         aria-label="刷新模型列表"
                         onClick={() => void loadAiModels(activeProvider, { forceRefresh: true })}
                       >
-                        <RefreshCw size={12} />
+                        <RefreshCw size={12} className={loadingModels ? "folio-spin" : undefined} />
                       </button>
+                    )}
+                    {tauriRuntime && loadingModels && activeProviderModels.length > 0 && (
+                      <span role="status">刷新中…</span>
                     )}
                   </div>
 
@@ -1431,7 +1371,7 @@ export function DispatchModule({ bookId }: { bookId: string }) {
                       submitting ||
                       Boolean(isActiveRunning) ||
                       selectedChapterIds.length === 0 ||
-                      (loadingModels && activeProviderModels.length === 0)
+                      activeProviderModels.length === 0
                     }
                     onClick={() => void handleDispatchStart()}
                   >
@@ -1442,6 +1382,12 @@ export function DispatchModule({ bookId }: { bookId: string }) {
                 </>
               )}
             </div>
+            {tauriRuntime && channel !== "gemini_web_zip" && (
+              <ModelRefreshWarning
+                error={aiModelsError[activeProvider]}
+                cached={activeProviderModels.length > 0}
+              />
+            )}
           </div>
 
           {/* Live / Persistent Diagnostic Banner */}

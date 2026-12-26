@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { AiModelOption } from "@/contracts/domain";
 import { PREVIEW_MODELS } from "@/components/previewData";
 import {
+  AI_MODELS_REFRESH_TTL_MS,
   AI_MODELS_STORAGE_KEY,
   DEFAULT_SUMMARY_DISPATCH_PREFS,
   DEFAULT_SUMMARY_REWRITE_PREFS,
@@ -83,6 +84,26 @@ const LIVE_AGY_MODELS: AiModelOption[] = [
   },
 ];
 
+const OLD_CODEX_MODELS = ["GPT-6-Luna", "GPT-5.6-Terra", "GPT-5.6-Luna"].map(
+  (displayName, i) => ({
+    id: displayName.toLowerCase(),
+    displayName,
+    defaultEffort: "medium",
+    supportedEfforts: ["low", "medium", "high"],
+    isDefault: i === 0,
+  }),
+);
+const CURRENT_CODEX_MODELS = [
+  { ...OLD_CODEX_MODELS[0], isDefault: false },
+  {
+    id: "gpt-6.3-astra",
+    displayName: "GPT-6.3-Astra",
+    supportedEfforts: ["high", "max", "ultra", "persistent"],
+    defaultEffort: "high",
+    isDefault: true,
+  },
+];
+
 describe("AI model cache, sanitization, and selection reconciliation", () => {
   beforeEach(() => {
     mockInvoke.mockReset();
@@ -90,8 +111,83 @@ describe("AI model cache, sanitization, and selection reconciliation", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     resetAiModelCacheForTest();
+  });
+
+  it("does not expose the old three-model Codex list while the first live query is pending", async () => {
+    const storage = installMockWindow(true);
+    storage.set(AI_MODELS_STORAGE_KEY, JSON.stringify({ codex: OLD_CODEX_MODELS }));
+    writePersistedDispatchPrefs({ ...DEFAULT_SUMMARY_DISPATCH_PREFS, channel: "codex" });
+    let finish!: (models: AiModelOption[]) => void;
+    mockInvoke.mockReturnValueOnce(
+      new Promise<AiModelOption[]>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const pending = useFolioBus.getState().loadAiModels("codex");
+    const during = renderToStaticMarkup(<DispatchModule bookId="book_1" />);
+    const initial = useFolioBus.getState().aiModelsByProvider.codex;
+    finish(CURRENT_CODEX_MODELS);
+    await pending;
+    expect(during).toContain("加载模型中…");
+    expect(during).not.toContain("GPT-6-Luna");
+    expect(initial).toEqual([]);
+    const after = renderToStaticMarkup(<DispatchModule bookId="book_1" />);
+    expect(after).toContain('<option value="gpt-6.3-astra" selected="">GPT-6.3-Astra</option>');
+    expect(after).toContain('<option value="persistent">persistent</option>');
+    expect(after).not.toContain("GPT-5.6-Terra");
+  });
+
+  it("hides expired Codex results on re-entry and shares a pending refresh", async () => {
+    installMockWindow(true);
+    vi.useFakeTimers();
+    mockInvoke.mockResolvedValueOnce(OLD_CODEX_MODELS).mockResolvedValueOnce(CURRENT_CODEX_MODELS);
+    const load = useFolioBus.getState().loadAiModels;
+    await load("codex");
+    vi.advanceTimersByTime(AI_MODELS_REFRESH_TTL_MS);
+    const pending = load("codex");
+    const manual = load("codex", { forceRefresh: true });
+    const during = useFolioBus.getState().aiModelsByProvider.codex;
+    expect(await pending).toEqual(CURRENT_CODEX_MODELS);
+    expect(await manual).toEqual(CURRENT_CODEX_MODELS);
+    expect(during).toEqual([]);
+    expect(mockInvoke).toHaveBeenCalledTimes(2);
+  });
+
+  it("shows expired Codex data only on failure, then retries without renewing its age", async () => {
+    installMockWindow(true);
+    vi.useFakeTimers();
+    writePersistedAiModels("codex", OLD_CODEX_MODELS);
+    vi.advanceTimersByTime(AI_MODELS_REFRESH_TTL_MS + 1);
+    expect(getInitialModelsForProvider("codex", true, [])).toEqual([]);
+    const load = useFolioBus.getState().loadAiModels;
+    mockInvoke.mockRejectedValueOnce("Codex 请求超时").mockResolvedValueOnce(CURRENT_CODEX_MODELS);
+    expect(await load("codex")).toEqual(OLD_CODEX_MODELS);
+    expect(useFolioBus.getState().aiModelsError.codex).toContain("超时");
+    expect(useFolioBus.getState().aiModelsFetchedAt.codex).toBe(0);
+    expect(getInitialModelsForProvider("codex", true, [])).toEqual([]);
+    expect(await load("codex")).toEqual(CURRENT_CODEX_MODELS);
+    expect(useFolioBus.getState().aiModelsError.codex).toBeNull();
+    expect(readPersistedAiModels("codex")).toEqual(CURRENT_CODEX_MODELS);
+  });
+
+  it("does not mask a failed manual refresh behind the last successful Codex query", async () => {
+    installMockWindow(true);
+    mockInvoke
+      .mockResolvedValueOnce(OLD_CODEX_MODELS)
+      .mockRejectedValueOnce("Codex 请求超时")
+      .mockResolvedValueOnce(CURRENT_CODEX_MODELS);
+    const load = useFolioBus.getState().loadAiModels;
+    await load("codex");
+    await load("codex", { forceRefresh: true });
+    expect(useFolioBus.getState().aiModelsError.codex).toContain("超时");
+    expect(await load("codex")).toEqual(CURRENT_CODEX_MODELS);
+    expect(mockInvoke).toHaveBeenLastCalledWith("ai_models_list", {
+      provider: "codex",
+      forceRefresh: true,
+    });
   });
 
   it("never falls back to PREVIEW_MODELS in desktop runtime when cache is empty", () => {

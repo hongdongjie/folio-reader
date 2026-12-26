@@ -1890,6 +1890,13 @@
   outline: none;
   max-width: 170px;
 }
+.model-refresh-warning {
+  color: var(--folio-warn);
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+  max-height: 4.5em;
+  overflow: auto;
+}
 
 /* ================= CITATION PEEK PANE (RIGHT-SIDE NON-OBSCURING + CENTERED HIGHLIGHT) ================= */
 .peek-panel {
@@ -2733,6 +2740,7 @@
 .regen-popover-seg {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
 }
 .regen-popover-seg button {
   flex: 1;

@@ -8,9 +8,7 @@ use crate::ai::chat::{
     read_chat_attachment_data_url, search_relevant_source_blocks, ChatTurnImage,
     MAX_CHAT_IMAGE_BYTES,
 };
-use crate::ai::codex_app::{
-    build_codex_turn_input, fallback_codex_models, parse_codex_model_list,
-};
+use crate::ai::codex_app::{build_codex_turn_input, parse_codex_model_list};
 use crate::ai::commands::{load_persisted_models, save_persisted_models};
 use crate::ai::markdown_summary::{
     extract_markdown_summary_reply, format_notes_as_markdown, format_source_blocks_as_text,
@@ -1586,10 +1584,25 @@ fn persisted_ai_model_cache_round_trips_and_fallbacks_are_current() {
         .iter()
         .all(|m| m.id != "gemini-3-pro" && m.id != "gemini-3.1-pro"));
 
-    let codex_fallback = fallback_codex_models();
-    assert!(!codex_fallback.is_empty());
-    assert!(codex_fallback.iter().any(|m| m.is_default));
-    assert!(codex_fallback.iter().all(|m| m.id != "gpt-5.4"));
+    // With no saved models, let Codex choose its own default. Never invent a model ID.
+    let target = crate::ai::regenerate::resolve_rewrite_target_with_availability(
+        &conn, None, None, None, false, true,
+    )
+    .unwrap();
+    assert_eq!(target.provider, "codex");
+    assert!(target.model_id.is_empty());
+
+    let codex = parse_codex_model_list(&json!({
+        "data": [{ "id": "gpt-6.3-astra", "displayName": "GPT-6.3-Astra", "isDefault": true }]
+    }));
+    save_persisted_models(&conn, "codex", &codex);
+    assert_eq!(load_persisted_models(&conn, "codex")[0].id, "gpt-6.3-astra");
+    conn.execute(
+        "UPDATE app_settings SET updated_at = '2000-01-01T00:00:00Z' WHERE key = 'ai_models_cache:codex'",
+        [],
+    )
+    .unwrap();
+    assert!(load_persisted_models(&conn, "codex").is_empty());
 
     drop(conn);
     drop(db);
@@ -3550,6 +3563,46 @@ fn agy_chat_policy_allows_view_file_inside_workspace_only() {
     assert!(!evaluate_agy_permission(&ws, AgyPolicy::Chat, &write));
 
     let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[cfg(windows)]
+#[test]
+fn codex_prefers_path_cli_over_private_desktop_build() {
+    use crate::ai::codex_app::resolve_windows_codex_binary;
+    let tmp = make_temp_dir("codex-lookup");
+    let desktop = tmp.join("OpenAI/Codex/bin/old/codex.exe");
+    let cli = tmp.join("CLI with spaces/codex.cmd");
+    for path in [&desktop, &cli] {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"").unwrap();
+    }
+    let search = std::env::join_paths([cli.parent().unwrap()]).unwrap();
+    let resolve = || resolve_windows_codex_binary(&search, Some(tmp.clone()), None);
+    assert_eq!(resolve().as_ref(), Some(&cli));
+    std::fs::remove_file(&cli).unwrap();
+    assert_eq!(resolve(), Some(desktop));
+    let _ = std::fs::remove_dir_all(&tmp);
+}
+
+#[tokio::test]
+#[ignore = "requires a configured Codex CLI, queries model/list without starting a turn"]
+async fn codex_live_model_discovery() {
+    let binary = crate::ai::codex_app::resolve_codex_binary().expect("Codex CLI");
+    eprintln!("Using {}", binary.display());
+    let models = crate::ai::codex_app::list_codex_models_live()
+        .await
+        .expect("live model/list");
+    for model in &models {
+        eprintln!(
+            "{}: {} {:?} default={} effort={}",
+            model.id,
+            model.display_name,
+            model.supported_efforts,
+            model.is_default,
+            model.default_effort
+        );
+    }
+    assert!(models.iter().any(|model| model.is_default));
 }
 
 #[test]

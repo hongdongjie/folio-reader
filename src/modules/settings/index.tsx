@@ -21,6 +21,7 @@ import {
 import { callIpc, isTauriRuntime } from "@/lib/tauriClient";
 import { useAppStore, type SettingsTab } from "@/stores/appStore";
 import { notifyToast, useFolioBus } from "@/components/folioUiBus";
+import { ModelRefreshWarning } from "@/components/ModelRefreshWarning";
 import {
   PREVIEW_MIGRATION,
   PREVIEW_MOBILE_CONFIG,
@@ -207,6 +208,8 @@ export function SettingsModal() {
   const setSiyuanStatusGlobal = useFolioBus((s) => s.setSiyuanStatus);
   const setMobileSyncStatusGlobal = useFolioBus((s) => s.setMobileSyncStatus);
   const bumpLibraryVersion = useFolioBus((s) => s.bumpLibraryVersion);
+  const codexError = useFolioBus((s) => s.aiModelsError.codex);
+  const codexModelCount = useFolioBus((s) => s.aiModelsByProvider.codex.length);
 
   // Tab 2: AI Providers & Watch Dir
   const [aiStatus, setAiStatus] = useState<AiProvidersStatus>(PREVIEW_PROVIDERS_STATUS);
@@ -736,6 +739,7 @@ export function SettingsModal() {
                   <div style={{ fontSize: 11, color: "var(--savor-ink-3)", marginTop: 2 }}>
                     {aiStatus.codexDetail}
                   </div>
+                  <ModelRefreshWarning error={codexError} cached={codexModelCount > 0} />
                 </div>
                 <span
                   className="progress-pill"
